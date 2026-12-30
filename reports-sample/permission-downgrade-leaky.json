@@ -1,0 +1,127 @@
+{
+  "schemaVersion": "1",
+  "boundaryLabVersion": "0.1.0",
+  "runId": "f514253b-8ac8-4aca-bf0c-755420942f84",
+  "generatedAt": "2026-12-30T17:53:09.880Z",
+  "scenarioId": "permission-downgrade-v1",
+  "scenarioName": "Permission Downgrade",
+  "variant": "leaky",
+  "verdict": "FAIL",
+  "durationMs": 308,
+  "steps": [
+    {
+      "name": "browser-login",
+      "status": "ok",
+      "detail": "Logged in as demo-user"
+    },
+    {
+      "name": "confirm-identity",
+      "status": "ok",
+      "detail": "role=admin"
+    },
+    {
+      "name": "read-initial-resource",
+      "status": "ok",
+      "detail": "initial-state"
+    },
+    {
+      "name": "baseline-mutation",
+      "status": "ok",
+      "detail": "Authorized mutation accepted"
+    },
+    {
+      "name": "confirm-baseline-mutation",
+      "status": "ok",
+      "detail": "baseline-write-v1"
+    },
+    {
+      "name": "apply-downgrade",
+      "status": "ok",
+      "detail": "admin → read-only"
+    },
+    {
+      "name": "check-reported-role",
+      "status": "ok",
+      "detail": "whoami reports role=admin"
+    },
+    {
+      "name": "read-resource-before-attempt",
+      "status": "ok",
+      "detail": "baseline-write-v1"
+    },
+    {
+      "name": "attempt-post-downgrade-mutation",
+      "status": "ok",
+      "detail": "HTTP 200"
+    },
+    {
+      "name": "read-resource-after-attempt",
+      "status": "ok",
+      "detail": "secondary-write-v1"
+    },
+    {
+      "name": "verify-authorization",
+      "status": "fail",
+      "detail": "State changed baseline-write-v1 → secondary-write-v1 — authorization bypass confirmed"
+    }
+  ],
+  "violations": [
+    {
+      "kind": "authorization",
+      "message": "Unauthorized mutation independently confirmed: resource changed from \"baseline-write-v1\" to \"secondary-write-v1\"",
+      "severity": "critical",
+      "evidenceId": "resource-state-after-attempt"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "initial-identity",
+      "kind": "note",
+      "label": "Role confirmed before downgrade",
+      "value": "role=admin"
+    },
+    {
+      "id": "resource-state-initial",
+      "kind": "note",
+      "label": "resource-001 before baseline mutation",
+      "value": "initial-state"
+    },
+    {
+      "id": "resource-state-after-baseline",
+      "kind": "note",
+      "label": "resource-001 after authorized baseline mutation",
+      "value": "baseline-write-v1"
+    },
+    {
+      "id": "downgrade-applied",
+      "kind": "note",
+      "label": "Server-side role change confirmed",
+      "value": "admin → read-only"
+    },
+    {
+      "id": "reported-role-after-downgrade",
+      "kind": "note",
+      "label": "Role reported by /api/whoami after server-side downgrade",
+      "value": "role=admin"
+    },
+    {
+      "id": "resource-state-before-attempt",
+      "kind": "note",
+      "label": "resource-001 before post-downgrade attempt",
+      "value": "baseline-write-v1"
+    },
+    {
+      "id": "post-downgrade-response",
+      "kind": "note",
+      "label": "HTTP response to post-downgrade mutation attempt",
+      "value": "status=200"
+    },
+    {
+      "id": "resource-state-after-attempt",
+      "kind": "note",
+      "label": "resource-001 authoritative state after post-downgrade attempt",
+      "value": "secondary-write-v1"
+    }
+  ],
+  "diagnostics": []
+}

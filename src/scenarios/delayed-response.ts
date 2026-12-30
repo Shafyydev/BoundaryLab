@@ -7,6 +7,7 @@ import type {
 } from "../core/types.js";
 import { interceptAndHold } from "../faults/network.js";
 import { DR_PRIVATE_API_PATH } from "../fixtures/delayed-response-server.js";
+import { readElementText } from "../observers/dom.js";
 
 export const DELAYED_RESPONSE_SCENARIO_ID = "delayed-response-isolation-v1";
 
@@ -51,12 +52,7 @@ function addEvidence(
   state.evidence.push({ id, kind, label, value });
 }
 
-/** Read the text content of an element, returning null if absent. */
-async function readText(page: Page, selector: string): Promise<string | null> {
-  const el = page.locator(selector);
-  if ((await el.count()) === 0) return null;
-  return el.textContent();
-}
+
 
 /** Call window.switchAccount(account) in the browser and wait for DOM to update. */
 async function switchAccount(page: Page, account: string): Promise<void> {
@@ -95,7 +91,7 @@ export async function runDelayedResponseScenario(
   try {
     // Step 1: Load SPA fixture
     await ctx.page.goto(ctx.baseUrl, { timeout: 10_000 });
-    const initialAccount = await readText(ctx.page, "#account-name");
+    const initialAccount = await readElementText(ctx.page, "#account-name");
     if (initialAccount !== "(none)") {
       step(state, "navigate-to-fixture", "error", `Expected (none), got: ${initialAccount ?? "null"}`);
       return makeResult(state, "ERROR", started);
@@ -108,7 +104,7 @@ export async function runDelayedResponseScenario(
 
     // Step 3: Switch to Account A (same-document AJAX, no navigation)
     await switchAccount(ctx.page, ctx.accountA);
-    const accountADisplay = await readText(ctx.page, "#account-name");
+    const accountADisplay = await readElementText(ctx.page, "#account-name");
     if (accountADisplay !== ctx.accountA) {
       step(state, "switch-to-account-a", "error", `Expected ${ctx.accountA}, got: ${accountADisplay ?? "null"}`);
       return makeResult(state, "ERROR", started);
@@ -116,7 +112,7 @@ export async function runDelayedResponseScenario(
     step(state, "switch-to-account-a", "ok");
 
     // Step 4: Confirm Account A's private marker (positive baseline)
-    const sessionMarkerA = await readText(ctx.page, "#session-marker");
+    const sessionMarkerA = await readElementText(ctx.page, "#session-marker");
     if (sessionMarkerA !== ctx.expectedMarkerA) {
       step(state, "baseline-account-a", "error",
         `Expected "${ctx.expectedMarkerA}", got "${sessionMarkerA ?? "null"}"`);
@@ -152,7 +148,7 @@ export async function runDelayedResponseScenario(
 
     // Step 7: Switch to Account B while Account A's response is held
     await switchAccount(ctx.page, ctx.accountB);
-    const accountBDisplay = await readText(ctx.page, "#account-name");
+    const accountBDisplay = await readElementText(ctx.page, "#account-name");
     if (accountBDisplay !== ctx.accountB) {
       step(state, "switch-to-account-b", "error", `Expected ${ctx.accountB}, got: ${accountBDisplay ?? "null"}`);
       return makeResult(state, "ERROR", started);
@@ -160,7 +156,7 @@ export async function runDelayedResponseScenario(
     step(state, "switch-to-account-b", "ok");
 
     // Step 8: Confirm Account B's private marker (positive baseline — BEFORE release)
-    const sessionMarkerB = await readText(ctx.page, "#session-marker");
+    const sessionMarkerB = await readElementText(ctx.page, "#session-marker");
     if (sessionMarkerB !== ctx.expectedMarkerB) {
       step(state, "baseline-account-b", "error",
         `Expected "${ctx.expectedMarkerB}", got "${sessionMarkerB ?? "null"}"`);
@@ -195,7 +191,7 @@ export async function runDelayedResponseScenario(
 
     // Step 11: Observe state after processing
     const requestState = (await containerLocator.getAttribute("data-state")) ?? "unknown";
-    const privateDataText = await readText(ctx.page, "#private-data");
+    const privateDataText = await readElementText(ctx.page, "#private-data");
 
     addEvidence(state, "processing-state", "dom_text",
       "request-container data-state after release",

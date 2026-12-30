@@ -16,7 +16,7 @@ export type RunStatus = "PASS" | "FAIL" | "ERROR";
 /** A single executed step within a scenario */
 export interface StepRecord {
   readonly name: string;
-  readonly status: "ok" | "fail" | "error";
+  readonly status: "ok" | "fail" | "error" | "skip";
   readonly detail?: string | undefined;
 }
 

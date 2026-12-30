@@ -1,0 +1,94 @@
+{
+  "schemaVersion": "1",
+  "boundaryLabVersion": "0.1.0",
+  "runId": "205e6030-172f-407e-8314-8f3d14eee628",
+  "generatedAt": "2026-12-30T19:05:47.527Z",
+  "scenarioId": "external-account-switch-v1",
+  "scenarioName": "External Account Switch Isolation",
+  "variant": "external",
+  "verdict": "FAIL",
+  "durationMs": 902,
+  "steps": [
+    {
+      "name": "navigate-to-login",
+      "status": "ok"
+    },
+    {
+      "name": "login-account-a",
+      "status": "ok"
+    },
+    {
+      "name": "confirm-identity-a",
+      "status": "ok",
+      "detail": "alice"
+    },
+    {
+      "name": "baseline-marker-a",
+      "status": "ok",
+      "detail": "MARKER-MSG-ALICE-7P2Q"
+    },
+    {
+      "name": "logout-account-a",
+      "status": "ok"
+    },
+    {
+      "name": "login-account-b",
+      "status": "ok"
+    },
+    {
+      "name": "confirm-identity-b",
+      "status": "ok",
+      "detail": "bob"
+    },
+    {
+      "name": "baseline-marker-b",
+      "status": "ok",
+      "detail": "MARKER-MSG-BOB-3R6N"
+    },
+    {
+      "name": "observe-dom-channel",
+      "status": "fail",
+      "detail": "Account A marker visible in DOM"
+    },
+    {
+      "name": "observe-storage-channel",
+      "status": "skip",
+      "detail": "Storage observation: NOT VERIFIED — no storage keys configured"
+    }
+  ],
+  "violations": [
+    {
+      "kind": "data_isolation",
+      "message": "Forbidden marker \"MARKER-MSG-ALICE-7P2Q\" found in visible DOM",
+      "severity": "critical",
+      "evidenceId": "observe-dom-channel"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "baseline-marker-a",
+      "kind": "dom_text",
+      "label": "Account A private marker (baseline)",
+      "value": "MARKER-MSG-ALICE-7P2Q"
+    },
+    {
+      "id": "baseline-marker-b",
+      "kind": "dom_text",
+      "label": "Account B private marker (baseline)",
+      "value": "MARKER-MSG-BOB-3R6N"
+    },
+    {
+      "id": "observe-dom-channel",
+      "kind": "dom_text",
+      "label": "Visible DOM scan for Account A marker (Account B session)",
+      "value": "MARKER-MSG-ALICE-7P2Q"
+    },
+    {
+      "id": "storage-observation-status",
+      "kind": "note",
+      "label": "Storage observation",
+      "value": "NOT VERIFIED — no storage keys configured"
+    }
+  ],
+  "diagnostics": []
+}

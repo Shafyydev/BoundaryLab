@@ -1,0 +1,98 @@
+{
+  "schemaVersion": "1",
+  "boundaryLabVersion": "0.1.0",
+  "runId": "d898b818-353b-48cc-ac49-bb31d83cc5b6",
+  "generatedAt": "2026-12-30T17:53:09.168Z",
+  "scenarioId": "account-switch-isolation-v1",
+  "scenarioName": "Account Switch Isolation",
+  "variant": "leaky",
+  "verdict": "FAIL",
+  "durationMs": 504,
+  "steps": [
+    {
+      "name": "navigate-to-fixture",
+      "status": "ok"
+    },
+    {
+      "name": "login-account-a",
+      "status": "ok"
+    },
+    {
+      "name": "confirm-identity-a",
+      "status": "ok"
+    },
+    {
+      "name": "baseline-marker-a",
+      "status": "ok",
+      "detail": "PRIVATE-ALPHA-7F3E"
+    },
+    {
+      "name": "logout-account-a",
+      "status": "ok"
+    },
+    {
+      "name": "login-account-b",
+      "status": "ok"
+    },
+    {
+      "name": "confirm-identity-b",
+      "status": "ok"
+    },
+    {
+      "name": "baseline-marker-b",
+      "status": "ok",
+      "detail": "PRIVATE-BETA-9C1D"
+    },
+    {
+      "name": "observe-dom-channel",
+      "status": "fail",
+      "detail": "Account A marker visible in DOM"
+    },
+    {
+      "name": "observe-storage-channel",
+      "status": "fail",
+      "detail": "Account A marker residue in localStorage"
+    }
+  ],
+  "violations": [
+    {
+      "kind": "data_isolation",
+      "message": "Forbidden marker \"PRIVATE-ALPHA-7F3E\" found in visible DOM",
+      "severity": "critical",
+      "evidenceId": "observe-dom-leaked-marker"
+    },
+    {
+      "kind": "data_isolation",
+      "message": "Forbidden marker \"PRIVATE-ALPHA-7F3E\" found in localStorage[\"bl.session.prev.marker\"]",
+      "severity": "critical",
+      "evidenceId": "observe-storage-prev-marker"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "baseline-marker-a",
+      "kind": "dom_text",
+      "label": "Account A private marker (baseline)",
+      "value": "PRIVATE-ALPHA-7F3E"
+    },
+    {
+      "id": "baseline-marker-b",
+      "kind": "dom_text",
+      "label": "Account B private marker (baseline)",
+      "value": "PRIVATE-BETA-9C1D"
+    },
+    {
+      "id": "observe-dom-leaked-marker",
+      "kind": "dom_text",
+      "label": "Visible DOM scan for Account A marker (Account B session)",
+      "value": "PRIVATE-ALPHA-7F3E"
+    },
+    {
+      "id": "observe-storage-prev-marker",
+      "kind": "storage_snapshot",
+      "label": "localStorage[\"bl.session.prev.marker\"] (Account B session)",
+      "value": "PRIVATE-ALPHA-7F3E"
+    }
+  ],
+  "diagnostics": []
+}

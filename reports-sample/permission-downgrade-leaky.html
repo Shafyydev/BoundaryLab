@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BoundaryLab — Permission Downgrade — FAIL</title>
+  <style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:          #0f1117;
+    --surface:     #1a1d27;
+    --surface2:    #242836;
+    --border:      #2d3348;
+    --text:        #e8eaf0;
+    --text-sec:    #8b92a8;
+    --pass:        #22c55e;
+    --pass-bg:     #052e16;
+    --fail:        #ef4444;
+    --fail-bg:     #2d0a0a;
+    --error:       #f97316;
+    --error-bg:    #2a1500;
+    --warn:        #f59e0b;
+    --accent:      #60a5fa;
+    --mono:        "SF Mono", "Cascadia Code", Consolas, "Courier New", monospace;
+    --sans:        -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, Roboto, sans-serif;
+    --radius:      6px;
+    --radius-lg:   10px;
+  }
+
+  html { font-size: 16px; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    line-height: 1.6;
+    min-height: 100vh;
+  }
+
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  .container { max-width: 900px; margin: 0 auto; padding: 0 1.25rem; }
+
+  /* ── Header ───────────────────────────────────────── */
+  .header {
+    padding: 2rem 0 1.5rem;
+    border-bottom: 3px solid var(--border);
+    margin-bottom: 2rem;
+  }
+  .header.pass  { border-bottom-color: var(--pass); }
+  .header.fail  { border-bottom-color: var(--fail); }
+  .header.error { border-bottom-color: var(--error); }
+
+  .header-top {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 0.75rem;
+  }
+  .tool-name { font-size: 0.8rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-sec); }
+  .tool-version { font-size: 0.75rem; color: var(--text-sec); background: var(--surface2); padding: 0.1rem 0.4rem; border-radius: var(--radius); }
+
+  .scenario-name { font-size: 1.75rem; font-weight: 700; margin-bottom: 0.6rem; }
+
+  .verdict-badge {
+    display: inline-block;
+    font-size: 1rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    padding: 0.3rem 1rem;
+    border-radius: var(--radius);
+    margin-bottom: 1rem;
+  }
+  .verdict-badge.pass  { background: var(--pass-bg);  color: var(--pass);  border: 1px solid var(--pass); }
+  .verdict-badge.fail  { background: var(--fail-bg);  color: var(--fail);  border: 1px solid var(--fail); }
+  .verdict-badge.error { background: var(--error-bg); color: var(--error); border: 1px solid var(--error); }
+
+  .meta-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 0.4rem 1.5rem;
+  }
+  .meta-item { font-size: 0.82rem; color: var(--text-sec); }
+  .meta-item strong { color: var(--text); }
+
+  /* ── Section ──────────────────────────────────────── */
+  .section { margin-bottom: 2.5rem; }
+  .section-title {
+    font-size: 1rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--text-sec);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 0.4rem;
+    margin-bottom: 1rem;
+  }
+
+  /* ── Violations ───────────────────────────────────── */
+  .violation-card {
+    background: var(--fail-bg);
+    border: 1px solid #5a1515;
+    border-radius: var(--radius-lg);
+    padding: 1rem 1.25rem;
+    margin-bottom: 0.75rem;
+  }
+  .violation-header { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.5rem; flex-wrap: wrap; }
+  .violation-index { font-size: 0.75rem; color: var(--text-sec); }
+  .violation-kind {
+    font-size: 0.75rem; font-weight: 600; font-family: var(--mono);
+    background: var(--surface2); padding: 0.1rem 0.4rem; border-radius: var(--radius); color: var(--warn);
+  }
+  .severity {
+    font-size: 0.7rem; font-weight: 800; letter-spacing: 0.06em;
+    padding: 0.1rem 0.4rem; border-radius: var(--radius);
+  }
+  .severity-critical { background: #7f1d1d; color: #fca5a5; }
+  .severity-high     { background: #7c2d12; color: #fdba74; }
+  .severity-medium   { background: #78350f; color: #fcd34d; }
+  .severity-low      { background: #1e3a5f; color: #93c5fd; }
+
+  .violation-message { font-size: 0.95rem; margin-bottom: 0.5rem; }
+  .violation-link { font-size: 0.82rem; color: var(--text-sec); }
+  .ev-link { font-family: var(--mono); font-size: 0.82rem; }
+  .ev-missing   { font-family: var(--mono); font-size: 0.82rem; color: var(--error); }
+  .ev-ambiguous { font-family: var(--mono); font-size: 0.82rem; color: var(--warn); }
+
+  /* ── Steps ────────────────────────────────────────── */
+  .steps-list { display: flex; flex-direction: column; gap: 0.3rem; }
+  .step {
+    display: flex; align-items: baseline; gap: 0.6rem;
+    padding: 0.45rem 0.75rem;
+    border-radius: var(--radius);
+    font-size: 0.9rem;
+    background: var(--surface);
+  }
+  .step-ok    { border-left: 3px solid var(--pass); }
+  .step-fail  { border-left: 3px solid var(--fail); background: #1a0a0a; }
+  .step-error { border-left: 3px solid var(--error); background: #1a0d00; }
+
+  .step-icon { font-size: 0.85rem; min-width: 1rem; text-align: center; }
+  .step-ok    .step-icon { color: var(--pass); }
+  .step-fail  .step-icon { color: var(--fail); }
+  .step-error .step-icon { color: var(--error); }
+
+  .step-name { font-family: var(--mono); font-size: 0.82rem; color: var(--text); flex-shrink: 0; }
+  .step-detail { font-size: 0.82rem; color: var(--text-sec); margin-left: auto; text-align: right; word-break: break-word; }
+
+  /* ── Evidence ─────────────────────────────────────── */
+  .evidence-item {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 1rem 1.25rem;
+    margin-bottom: 0.75rem;
+    scroll-margin-top: 1rem;
+  }
+  .evidence-header { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.4rem; flex-wrap: wrap; }
+  .evidence-id { font-family: var(--mono); font-size: 0.82rem; color: var(--accent); font-weight: 600; }
+  .evidence-kind {
+    font-size: 0.7rem; font-weight: 600;
+    background: var(--surface2); padding: 0.1rem 0.4rem;
+    border-radius: var(--radius); color: var(--text-sec);
+  }
+  .evidence-label { font-size: 0.85rem; color: var(--text-sec); margin-bottom: 0.5rem; }
+  .evidence-value {
+    font-family: var(--mono); font-size: 0.82rem; color: var(--text);
+    background: var(--surface2); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 0.5rem 0.75rem;
+    white-space: pre-wrap; word-break: break-all; overflow-wrap: anywhere;
+    max-height: 10rem; overflow-y: auto;
+  }
+
+  /* ── Diagnostics ──────────────────────────────────── */
+  .diag-item {
+    display: flex; gap: 0.75rem; align-items: flex-start;
+    background: var(--error-bg); border: 1px solid #5a2500;
+    border-radius: var(--radius); padding: 0.75rem 1rem;
+    margin-bottom: 0.5rem;
+  }
+  .diag-index { font-size: 0.75rem; color: var(--text-sec); padding-top: 0.1rem; }
+  .diag-body { flex: 1; }
+  .diag-name { font-family: var(--mono); font-size: 0.82rem; color: var(--error); font-weight: 600; }
+  .diag-detail {
+    font-family: var(--mono); font-size: 0.8rem; color: var(--text-sec);
+    margin-top: 0.3rem; white-space: pre-wrap; word-break: break-all;
+  }
+
+  /* ── Summary box ──────────────────────────────────── */
+  .summary-box {
+    display: flex; gap: 1.5rem; flex-wrap: wrap;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius-lg); padding: 1rem 1.25rem;
+    margin-bottom: 1.5rem;
+  }
+  .summary-stat { text-align: center; }
+  .summary-stat-num { font-size: 1.75rem; font-weight: 800; line-height: 1; }
+  .summary-stat-label { font-size: 0.75rem; color: var(--text-sec); margin-top: 0.2rem; text-transform: uppercase; letter-spacing: 0.05em; }
+  .num-violations { color: var(--fail); }
+  .num-steps-pass { color: var(--pass); }
+  .num-steps-fail { color: var(--fail); }
+  .num-evidence   { color: var(--accent); }
+
+  /* ── Empty state ──────────────────────────────────── */
+  .empty { color: var(--text-sec); font-size: 0.9rem; font-style: italic; padding: 0.5rem 0; }
+
+  /* ── Footer ───────────────────────────────────────── */
+  footer {
+    border-top: 1px solid var(--border); padding: 1.25rem 0;
+    margin-top: 3rem; color: var(--text-sec); font-size: 0.8rem;
+  }
+  .footer-inner { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; }
+
+  @media (max-width: 600px) {
+    .scenario-name { font-size: 1.3rem; }
+    .step-detail { text-align: left; margin-left: 0; }
+    .summary-box { gap: 1rem; }
+  }
+</style>
+</head>
+<body>
+
+<header class="header fail">
+  <div class="container">
+    <div class="header-top">
+      <span class="tool-name">BoundaryLab</span>
+      <span class="tool-version">v0.1.0</span>
+    </div>
+    <h1 class="scenario-name">Permission Downgrade</h1>
+    <div class="verdict-badge fail">FAIL</div>
+    <div class="meta-grid">
+      <div class="meta-item"><strong>Scenario</strong> permission-downgrade-v1</div>
+      <div class="meta-item"><strong>Variant</strong> leaky</div>
+      <div class="meta-item"><strong>Duration</strong> 308ms</div>
+      <div class="meta-item"><strong>Generated</strong> 2026-12-30T17:53:09.880Z</div>
+      <div class="meta-item"><strong>Run ID</strong> f514253b-8ac8-4aca-bf0c-755420942f84</div>
+      <div class="meta-item"><strong>Schema</strong> v1</div>
+    </div>
+  </div>
+</header>
+
+<main class="container">
+
+  <div class="summary-box">
+    <div class="summary-stat">
+      <div class="summary-stat-num num-violations">1</div>
+      <div class="summary-stat-label">Violations</div>
+    </div>
+    <div class="summary-stat">
+      <div class="summary-stat-num num-steps-pass">10</div>
+      <div class="summary-stat-label">Steps Passed</div>
+    </div>
+    <div class="summary-stat">
+      <div class="summary-stat-num num-steps-fail">1</div>
+      <div class="summary-stat-label">Steps Failed</div>
+    </div>
+    <div class="summary-stat">
+      <div class="summary-stat-num num-evidence">8</div>
+      <div class="summary-stat-label">Evidence Items</div>
+    </div>
+  </div>
+
+  <section class="section">
+    <h2 class="section-title">Violations</h2>
+    
+      <div class="violation-card">
+        <div class="violation-header">
+          <span class="violation-index">#1</span>
+          <span class="violation-kind">authorization</span>
+          <span class="severity severity-critical">CRITICAL</span>
+        </div>
+        <p class="violation-message">Unauthorized mutation independently confirmed: resource changed from &quot;baseline-write-v1&quot; to &quot;secondary-write-v1&quot;</p>
+        <div class="violation-link">Evidence: <a href="#ev-resource-state-after-attempt" class="ev-link">resource-state-after-attempt</a></div>
+      </div>
+  </section>
+
+  <section class="section">
+    <h2 class="section-title">Execution Timeline</h2>
+    <div class="steps-list">
+      <div class="step step-ok">
+        <span class="step-icon">✓</span>
+        <span class="step-name">browser-login</span>
+        <span class="step-detail">Logged in as demo-user</span>
+      </div>
+      <div class="step step-ok">
+        <span class="step-icon">✓</span>
+        <span class="step-name">confirm-identity</span>
+        <span class="step-detail">role=admin</span>
+      </div>
+      <div class="step step-ok">
+        <span class="step-icon">✓</span>
+        <span class="step-name">read-initial-resource</span>
+        <span class="step-detail">initial-state</span>
+      </div>
+      <div class="step step-ok">
+        <span class="step-icon">✓</span>
+        <span class="step-name">baseline-mutation</span>
+        <span class="step-detail">Authorized mutation accepted</span>
+      </div>
+      <div class="step step-ok">
+        <span class="step-icon">✓</span>
+        <span class="step-name">confirm-baseline-mutation</span>
+        <span class="step-detail">baseline-write-v1</span>
+      </div>
+      <div class="step step-ok">
+        <span class="step-icon">✓</span>
+        <span class="step-name">apply-downgrade</span>
+        <span class="step-detail">admin → read-only</span>
+      </div>
+      <div class="step step-ok">
+        <span class="step-icon">✓</span>
+        <span class="step-name">check-reported-role</span>
+        <span class="step-detail">whoami reports role=admin</span>
+      </div>
+      <div class="step step-ok">
+        <span class="step-icon">✓</span>
+        <span class="step-name">read-resource-before-attempt</span>
+        <span class="step-detail">baseline-write-v1</span>
+      </div>
+      <div class="step step-ok">
+        <span class="step-icon">✓</span>
+        <span class="step-name">attempt-post-downgrade-mutation</span>
+        <span class="step-detail">HTTP 200</span>
+      </div>
+      <div class="step step-ok">
+        <span class="step-icon">✓</span>
+        <span class="step-name">read-resource-after-attempt</span>
+        <span class="step-detail">secondary-write-v1</span>
+      </div>
+      <div class="step step-fail">
+        <span class="step-icon">✗</span>
+        <span class="step-name">verify-authorization</span>
+        <span class="step-detail">State changed baseline-write-v1 → secondary-write-v1 — authorization bypass confirmed</span>
+      </div></div>
+  </section>
+
+  <section class="section">
+    <h2 class="section-title">Evidence</h2>
+    
+      <div class="evidence-item" id="ev-initial-identity">
+        <div class="evidence-header">
+          <span class="evidence-id">initial-identity</span>
+          <span class="evidence-kind">note</span>
+        </div>
+        <div class="evidence-label">Role confirmed before downgrade</div>
+        <pre class="evidence-value">role=admin</pre>
+      </div>
+      <div class="evidence-item" id="ev-resource-state-initial">
+        <div class="evidence-header">
+          <span class="evidence-id">resource-state-initial</span>
+          <span class="evidence-kind">note</span>
+        </div>
+        <div class="evidence-label">resource-001 before baseline mutation</div>
+        <pre class="evidence-value">initial-state</pre>
+      </div>
+      <div class="evidence-item" id="ev-resource-state-after-baseline">
+        <div class="evidence-header">
+          <span class="evidence-id">resource-state-after-baseline</span>
+          <span class="evidence-kind">note</span>
+        </div>
+        <div class="evidence-label">resource-001 after authorized baseline mutation</div>
+        <pre class="evidence-value">baseline-write-v1</pre>
+      </div>
+      <div class="evidence-item" id="ev-downgrade-applied">
+        <div class="evidence-header">
+          <span class="evidence-id">downgrade-applied</span>
+          <span class="evidence-kind">note</span>
+        </div>
+        <div class="evidence-label">Server-side role change confirmed</div>
+        <pre class="evidence-value">admin → read-only</pre>
+      </div>
+      <div class="evidence-item" id="ev-reported-role-after-downgrade">
+        <div class="evidence-header">
+          <span class="evidence-id">reported-role-after-downgrade</span>
+          <span class="evidence-kind">note</span>
+        </div>
+        <div class="evidence-label">Role reported by /api/whoami after server-side downgrade</div>
+        <pre class="evidence-value">role=admin</pre>
+      </div>
+      <div class="evidence-item" id="ev-resource-state-before-attempt">
+        <div class="evidence-header">
+          <span class="evidence-id">resource-state-before-attempt</span>
+          <span class="evidence-kind">note</span>
+        </div>
+        <div class="evidence-label">resource-001 before post-downgrade attempt</div>
+        <pre class="evidence-value">baseline-write-v1</pre>
+      </div>
+      <div class="evidence-item" id="ev-post-downgrade-response">
+        <div class="evidence-header">
+          <span class="evidence-id">post-downgrade-response</span>
+          <span class="evidence-kind">note</span>
+        </div>
+        <div class="evidence-label">HTTP response to post-downgrade mutation attempt</div>
+        <pre class="evidence-value">status=200</pre>
+      </div>
+      <div class="evidence-item" id="ev-resource-state-after-attempt">
+        <div class="evidence-header">
+          <span class="evidence-id">resource-state-after-attempt</span>
+          <span class="evidence-kind">note</span>
+        </div>
+        <div class="evidence-label">resource-001 authoritative state after post-downgrade attempt</div>
+        <pre class="evidence-value">secondary-write-v1</pre>
+      </div>
+  </section>
+  
+</main>
+
+<footer>
+  <div class="container">
+    <div class="footer-inner">
+      <span>BoundaryLab v0.1.0 — schema v1</span>
+      <span>Run f514253b-8ac8-4aca-bf0c-755420942f84</span>
+    </div>
+  </div>
+</footer>
+
+</body>
+</html>

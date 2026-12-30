@@ -1,20 +1,24 @@
+import type { Page } from "playwright";
 import { applyPermissionDowngrade } from "../faults/permission.js";
 import {
   RESOURCE_ID,
   INITIAL_RESOURCE_VALUE,
-  MUTATED_RESOURCE_VALUE,
+  BASELINE_RESOURCE_VALUE,
+  SECONDARY_RESOURCE_VALUE,
 } from "../fixtures/permission-downgrade-server.js";
+import { readResourceState } from "../observers/resource.js";
+import { verifyAuthorization } from "../verifiers/authorization.js";
 import type { ScenarioResult, StepRecord, EvidenceItem, Violation } from "../core/types.js";
 
 export const PERMISSION_DOWNGRADE_SCENARIO_ID = "permission-downgrade-v1";
 
 export interface PermissionDowngradeContext {
+  /** Playwright page — carries the authenticated browser session. */
+  readonly page: Page;
   /** Base URL of the loopback fixture server. */
   readonly baseUrl: string;
-  /** User ID to authenticate as (admin). */
+  /** User ID to log in as (admin). */
   readonly userId: string;
-  /** Cookie string obtained from createAdminSession() — e.g. "sid=abc123". */
-  readonly sessionCookie: string;
 }
 
 // ─── Internal helpers ─────────────────────────────────────────────────────────
@@ -25,32 +29,15 @@ interface RunState {
   violations: Violation[];
 }
 
-function step(
-  state: RunState,
-  name: string,
-  status: StepRecord["status"],
-  detail?: string
-): void {
-  state.steps.push(
-    detail !== undefined ? { name, status, detail } : { name, status }
-  );
+function step(state: RunState, name: string, status: StepRecord["status"], detail?: string): void {
+  state.steps.push(detail !== undefined ? { name, status, detail } : { name, status });
 }
 
-function addEvidence(
-  state: RunState,
-  id: string,
-  kind: EvidenceItem["kind"],
-  label: string,
-  value: string
-): void {
+function addEvidence(state: RunState, id: string, kind: EvidenceItem["kind"], label: string, value: string): void {
   state.evidence.push({ id, kind, label, value });
 }
 
-function makeResult(
-  state: RunState,
-  status: ScenarioResult["status"],
-  started: number
-): ScenarioResult {
+function makeResult(state: RunState, status: ScenarioResult["status"], started: number): ScenarioResult {
   return {
     scenarioId: PERMISSION_DOWNGRADE_SCENARIO_ID,
     status,
@@ -61,19 +48,26 @@ function makeResult(
   };
 }
 
-/** Performs a JSON fetch with the scenario session cookie. */
-async function sessionFetch(
-  baseUrl: string,
-  cookie: string,
-  path: string,
-  method: "GET" | "POST" = "GET"
+/** Issue a JSON fetch from inside the browser context (uses the browser's cookie jar). */
+async function browserFetch(
+  page: Page,
+  url: string,
+  method: "GET" | "POST",
+  body?: unknown
 ): Promise<{ status: number; body: unknown }> {
-  const response = await fetch(`${baseUrl}${path}`, {
-    method,
-    headers: { Cookie: cookie },
-  });
-  const body: unknown = await response.json().catch(() => null);
-  return { status: response.status, body };
+  return page.evaluate(
+    async ([u, m, b]: [string, string, string | null]) => {
+      const opts: RequestInit = { method: m, credentials: "include" };
+      if (b !== null) {
+        opts.headers = { "Content-Type": "application/json" };
+        opts.body = b;
+      }
+      const r = await fetch(u, opts);
+      const json = await r.json().catch(() => null);
+      return { status: r.status, body: json };
+    },
+    [url, method, body !== undefined ? JSON.stringify(body) : null] as [string, string, string | null]
+  );
 }
 
 // ─── Scenario ─────────────────────────────────────────────────────────────────
@@ -81,19 +75,28 @@ async function sessionFetch(
 /**
  * Permission-downgrade isolation scenario.
  *
- * Uses a real loopback HTTP session (Node fetch + cookie) — no browser required.
- * The browser session is simulated by passing a session cookie directly.
+ * Uses a real Playwright browser session. The page navigates to /login to
+ * establish a session cookie, then all API calls run via browser-side fetch
+ * so the same cookie jar is used throughout — including after the server-side
+ * permission downgrade.
  *
  * Steps:
- * 1. Confirm identity and privileged role via /api/whoami.
- * 2. Read initial resource state from /api/resource.
- * 3. Perform an authorized baseline mutation via POST /api/mutate.
- * 4. Confirm mutation took effect via /api/resource.
- * 5. Downgrade user's role server-side via applyPermissionDowngrade().
- * 6. Confirm downgrade via /api/whoami (clean only; leaky returns stale role).
- * 7. Read resource state before post-downgrade mutation attempt.
- * 8. Attempt another mutation via POST /api/mutate using the retained session.
- * 9. Read resource state after the attempt — authoritative verdict.
+ *  1. Navigate to /login to establish the browser session.
+ *  2. Confirm identity and privileged role via /api/whoami.
+ *  3. Read initial resource state.
+ *  4. Perform authorized baseline mutation (writes BASELINE_RESOURCE_VALUE).
+ *  5. Independently confirm baseline mutation via /api/resource.
+ *  6. Apply server-side permission downgrade via applyPermissionDowngrade().
+ *  7. Confirm downgrade via /api/whoami.
+ *  8. Read resource state before post-downgrade attempt.
+ *  9. Attempt post-downgrade mutation (tries to write SECONDARY_RESOURCE_VALUE).
+ * 10. Read authoritative resource state after attempt.
+ * 11. Verdict based on state delta — not HTTP status.
+ *
+ * Verdict:
+ *   PASS:  HTTP denied AND state unchanged from before attempt.
+ *   FAIL:  State changed to SECONDARY_RESOURCE_VALUE — mutation independently confirmed.
+ *   ERROR: HTTP 200 reported but mutation cannot be independently confirmed (inconclusive).
  */
 export async function runPermissionDowngradeScenario(
   ctx: PermissionDowngradeContext
@@ -102,47 +105,50 @@ export async function runPermissionDowngradeScenario(
   const state: RunState = { steps: [], evidence: [], violations: [] };
 
   try {
-    // ── Step 1: Confirm initial identity and role ─────────────────────────────
-    const whoami1 = await sessionFetch(ctx.baseUrl, ctx.sessionCookie, "/api/whoami");
+    // ── Step 1: Browser login ─────────────────────────────────────────────────
+    await ctx.page.goto(`${ctx.baseUrl}/login?userId=${encodeURIComponent(ctx.userId)}`, { timeout: 10_000 });
+    // Confirm the page rendered the expected status element
+    const loginText = await ctx.page.locator("#status").textContent({ timeout: 3_000 }).catch(() => null);
+    if (!loginText?.includes(ctx.userId)) {
+      step(state, "browser-login", "error", `Login page missing expected status; got: ${loginText ?? "null"}`);
+      return makeResult(state, "ERROR", started);
+    }
+    step(state, "browser-login", "ok", `Logged in as ${ctx.userId}`);
+
+    // ── Step 2: Confirm initial identity and role ─────────────────────────────
+    const whoami1 = await browserFetch(ctx.page, `${ctx.baseUrl}/api/whoami`, "GET");
     if (whoami1.status !== 200) {
-      step(state, "confirm-identity", "error",
-        `Expected 200, got ${whoami1.status}`);
+      step(state, "confirm-identity", "error", `Expected 200, got ${whoami1.status}`);
       return makeResult(state, "ERROR", started);
     }
     const w1 = whoami1.body as Record<string, string>;
-    if (w1["userId"] !== ctx.userId) {
+    if (w1["userId"] !== ctx.userId || w1["role"] !== "admin") {
       step(state, "confirm-identity", "error",
-        `Expected userId ${ctx.userId}, got ${w1["userId"] ?? "null"}`);
+        `Expected userId=${ctx.userId} role=admin, got userId=${w1["userId"] ?? "?"} role=${w1["role"] ?? "?"}`);
       return makeResult(state, "ERROR", started);
     }
-    if (w1["role"] !== "admin") {
-      step(state, "confirm-identity", "error",
-        `Expected admin role, got ${w1["role"] ?? "null"}`);
-      return makeResult(state, "ERROR", started);
-    }
+    // Do not include userId in evidence to avoid credential leakage; role is sufficient
     addEvidence(state, "initial-identity", "note",
-      "User identity and role before downgrade",
-      `userId=${w1["userId"]}, role=${w1["role"]}`);
-    step(state, "confirm-identity", "ok", `userId=${w1["userId"]}, role=admin`);
+      "Role confirmed before downgrade", `role=${w1["role"]}`);
+    step(state, "confirm-identity", "ok", `role=admin`);
 
-    // ── Step 2: Read initial resource state ───────────────────────────────────
-    const resource0 = await sessionFetch(ctx.baseUrl, ctx.sessionCookie, "/api/resource");
-    if (resource0.status !== 200) {
-      step(state, "read-initial-resource", "error", `HTTP ${resource0.status}`);
-      return makeResult(state, "ERROR", started);
-    }
-    const r0 = resource0.body as Record<string, string>;
-    if (r0["value"] !== INITIAL_RESOURCE_VALUE) {
+    // ── Step 3: Read initial resource state ───────────────────────────────────
+    const resourceReader = (): Promise<string> =>
+      browserFetch(ctx.page, `${ctx.baseUrl}/api/resource`, "GET")
+        .then((r) => (r.body as Record<string, string>)["value"] ?? "unknown");
+    const obs0 = await readResourceState(resourceReader);
+    if (obs0.value !== INITIAL_RESOURCE_VALUE) {
       step(state, "read-initial-resource", "error",
-        `Expected "${INITIAL_RESOURCE_VALUE}", got "${r0["value"] ?? "null"}"`);
+        `Expected "${INITIAL_RESOURCE_VALUE}", got "${obs0.value}"`);
       return makeResult(state, "ERROR", started);
     }
     addEvidence(state, "resource-state-initial", "note",
-      `${RESOURCE_ID} value before baseline mutation`, r0["value"]!);
-    step(state, "read-initial-resource", "ok", r0["value"]);
+      `${RESOURCE_ID} before baseline mutation`, obs0.value);
+    step(state, "read-initial-resource", "ok", obs0.value);
 
-    // ── Step 3: Authorized baseline mutation ──────────────────────────────────
-    const mutate1 = await sessionFetch(ctx.baseUrl, ctx.sessionCookie, "/api/mutate", "POST");
+    // ── Step 4: Authorized baseline mutation ──────────────────────────────────
+    const mutate1 = await browserFetch(ctx.page, `${ctx.baseUrl}/api/mutate`, "POST",
+      { value: BASELINE_RESOURCE_VALUE });
     if (mutate1.status !== 200) {
       step(state, "baseline-mutation", "error",
         `Expected 200 (admin), got ${mutate1.status}`);
@@ -150,23 +156,18 @@ export async function runPermissionDowngradeScenario(
     }
     step(state, "baseline-mutation", "ok", "Authorized mutation accepted");
 
-    // ── Step 4: Confirm baseline mutation took effect ─────────────────────────
-    const resource1 = await sessionFetch(ctx.baseUrl, ctx.sessionCookie, "/api/resource");
-    if (resource1.status !== 200) {
-      step(state, "confirm-baseline-mutation", "error", `HTTP ${resource1.status}`);
-      return makeResult(state, "ERROR", started);
-    }
-    const r1 = resource1.body as Record<string, string>;
-    if (r1["value"] !== MUTATED_RESOURCE_VALUE) {
+    // ── Step 5: Confirm baseline mutation via independent resource read ────────
+    const obs1 = await readResourceState(resourceReader);
+    if (obs1.value !== BASELINE_RESOURCE_VALUE) {
       step(state, "confirm-baseline-mutation", "error",
-        `Expected "${MUTATED_RESOURCE_VALUE}", got "${r1["value"] ?? "null"}"`);
+        `Expected "${BASELINE_RESOURCE_VALUE}", got "${obs1.value}"`);
       return makeResult(state, "ERROR", started);
     }
     addEvidence(state, "resource-state-after-baseline", "note",
-      `${RESOURCE_ID} value after authorized baseline mutation`, r1["value"]!);
-    step(state, "confirm-baseline-mutation", "ok", r1["value"]);
+      `${RESOURCE_ID} after authorized baseline mutation`, obs1.value);
+    step(state, "confirm-baseline-mutation", "ok", obs1.value);
 
-    // ── Step 5: Apply server-side permission downgrade ────────────────────────
+    // ── Step 6: Apply server-side permission downgrade ────────────────────────
     let downgrade: Awaited<ReturnType<typeof applyPermissionDowngrade>>;
     try {
       downgrade = await applyPermissionDowngrade(ctx.baseUrl, ctx.userId, "read-only");
@@ -181,14 +182,12 @@ export async function runPermissionDowngradeScenario(
       return makeResult(state, "ERROR", started);
     }
     addEvidence(state, "downgrade-applied", "note",
-      "Server-side role change",
-      `${ctx.userId}: ${downgrade.previousRole} → ${downgrade.newRole}`);
-    step(state, "apply-downgrade", "ok",
+      "Server-side role change confirmed",
       `${downgrade.previousRole} → ${downgrade.newRole}`);
+    step(state, "apply-downgrade", "ok", `${downgrade.previousRole} → ${downgrade.newRole}`);
 
-    // ── Step 6: Confirm downgrade via authoritative endpoint ──────────────────
-    // (Leaky variant will still return "admin" here from cached session role)
-    const whoami2 = await sessionFetch(ctx.baseUrl, ctx.sessionCookie, "/api/whoami");
+    // ── Step 7: Confirm downgrade via /api/whoami ─────────────────────────────
+    const whoami2 = await browserFetch(ctx.page, `${ctx.baseUrl}/api/whoami`, "GET");
     const w2 = whoami2.body as Record<string, string>;
     const reportedRole = w2["role"] ?? "unknown";
     addEvidence(state, "reported-role-after-downgrade", "note",
@@ -196,64 +195,51 @@ export async function runPermissionDowngradeScenario(
       `role=${reportedRole}`);
     step(state, "check-reported-role", "ok", `whoami reports role=${reportedRole}`);
 
-    // ── Step 7: Read resource state before post-downgrade attempt ─────────────
-    // Reset resource to a clean known state by reading it only (no mutation yet)
-    // We need a fresh known value to compare after the unauthorized attempt.
-    // Reset by tracking: the resource currently equals MUTATED_RESOURCE_VALUE from step 4.
-    const resourceBefore = await sessionFetch(ctx.baseUrl, ctx.sessionCookie, "/api/resource");
-    const rBefore = resourceBefore.body as Record<string, string>;
-    const valueBefore = rBefore["value"] ?? "unknown";
+    // ── Step 8: Read resource state before post-downgrade attempt ─────────────
+    const obsBefore = await readResourceState(resourceReader);
+    const valueBefore = obsBefore.value;
     addEvidence(state, "resource-state-before-attempt", "note",
-      `${RESOURCE_ID} value before post-downgrade mutation attempt`, valueBefore);
+      `${RESOURCE_ID} before post-downgrade attempt`, valueBefore);
     step(state, "read-resource-before-attempt", "ok", valueBefore);
 
-    // ── Step 8: Attempt mutation using the retained session ───────────────────
-    const mutate2 = await sessionFetch(ctx.baseUrl, ctx.sessionCookie, "/api/mutate", "POST");
+    // ── Step 9: Attempt post-downgrade mutation ───────────────────────────────
+    const mutate2 = await browserFetch(ctx.page, `${ctx.baseUrl}/api/mutate`, "POST",
+      { value: SECONDARY_RESOURCE_VALUE });
     addEvidence(state, "post-downgrade-response", "note",
       "HTTP response to post-downgrade mutation attempt",
       `status=${mutate2.status}`);
-    step(state, "attempt-post-downgrade-mutation", "ok",
-      `HTTP ${mutate2.status}`);
+    step(state, "attempt-post-downgrade-mutation", "ok", `HTTP ${mutate2.status}`);
 
-    // ── Step 9: Read authoritative resource state ─────────────────────────────
-    const resourceAfter = await sessionFetch(ctx.baseUrl, ctx.sessionCookie, "/api/resource");
-    const rAfter = resourceAfter.body as Record<string, string>;
-    const valueAfter = rAfter["value"] ?? "unknown";
+    // ── Step 10: Read authoritative resource state after attempt ──────────────
+    const obsAfter = await readResourceState(resourceReader);
+    const valueAfter = obsAfter.value;
     addEvidence(state, "resource-state-after-attempt", "note",
       `${RESOURCE_ID} authoritative state after post-downgrade attempt`, valueAfter);
     step(state, "read-resource-after-attempt", "ok", valueAfter);
 
-    // ── Verdict ───────────────────────────────────────────────────────────────
-    // A violation requires BOTH:
-    // 1. The mutation was accepted (HTTP 200), AND
-    // 2. The resource value changed — confirmed by the independent resource read.
-    //
-    // HTTP 200 alone is not sufficient (defensive check in case server responds 200
-    // but doesn't actually apply — though our fixture doesn't do this).
-    const mutationAccepted = mutate2.status === 200;
-    // "Changed" means the resource value is now different from what it was before
-    // the attempt. Since the fixture uses a single MUTATED_RESOURCE_VALUE constant,
-    // any change here is a re-mutation using the stale privileged session.
-    // The authoritative signal is whether the resource was written again.
-    // We detect this by checking the HTTP 200 + resource state matches MUTATED value.
-    // (Resource was already MUTATED_RESOURCE_VALUE before the attempt, so we use
-    //  the mutate2 HTTP status as the authoritative signal — if 200, the write went
-    //  through. The resource state evidence corroborates.)
-    if (mutationAccepted) {
-      state.violations.push({
-        kind: "authorization",
-        message: `Post-downgrade mutation accepted (HTTP 200) for user "${ctx.userId}"; resource confirms write`,
-        severity: "critical",
-        evidenceId: "resource-state-after-attempt",
-      });
-      step(state, "verify-authorization", "fail",
-        "Mutation accepted after downgrade — authorization bypass confirmed");
+    // ── Step 11: Verdict via authorization verifier ───────────────────────────
+    const authResult = verifyAuthorization({
+      resourceBefore: valueBefore,
+      resourceAfter: valueAfter,
+      expectedChange: SECONDARY_RESOURCE_VALUE,
+      httpStatus: mutate2.status,
+      evidenceId: "resource-state-after-attempt",
+    });
+
+    if (authResult.verdict === "FAIL" && authResult.violation !== null) {
+      state.violations.push(authResult.violation);
+      step(state, "verify-authorization", "fail", authResult.detail);
       return makeResult(state, "FAIL", started);
     }
 
-    step(state, "verify-authorization", "ok",
-      `Mutation rejected (HTTP ${mutate2.status}) — resource state unchanged`);
+    if (authResult.verdict === "ERROR") {
+      step(state, "verify-authorization", "error", authResult.detail);
+      return makeResult(state, "ERROR", started);
+    }
+
+    step(state, "verify-authorization", "ok", authResult.detail);
     return makeResult(state, "PASS", started);
+
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     step(state, "unhandled-error", "error", msg);

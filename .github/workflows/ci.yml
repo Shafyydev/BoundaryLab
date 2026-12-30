@@ -1,0 +1,107 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: Build, test, and smoke verify
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build
+        run: npm run build
+
+      - name: Test
+        run: npm test
+
+      # ------------------------------------------------------------------
+      # Security scenario smoke verification
+      #
+      # These steps exercise the built-in account-switch demo scenarios.
+      # The demo runs entirely against an in-process synthetic fixture —
+      # no external applications or credentials are required.
+      #
+      # Exit code contract (documented in docs/ci-integration.md):
+      #   0 = PASS  — no isolation violations detected
+      #   1 = FAIL  — isolation violation detected (expected for leaky)
+      #   2 = ERROR — execution or configuration failure
+      #
+      # The leaky smoke run is expected to exit 1. That expected detection
+      # must NOT cause CI to fail, so we capture the exit code and assert
+      # the specific expected value instead of letting the shell fail.
+      # ------------------------------------------------------------------
+
+      - name: Smoke — clean scenario (must exit 0)
+        run: |
+          node dist/cli/index.js demo --variant clean \
+            --output reports/smoke-clean.json
+          echo "Clean smoke exit: $?"
+
+      - name: Smoke — leaky scenario (must exit 1, not 0 or 2)
+        run: |
+          node dist/cli/index.js demo --variant leaky \
+            --output reports/smoke-leaky.json
+          leaky_exit=$?
+          if [ "$leaky_exit" -ne 1 ]; then
+            echo "ERROR: leaky smoke expected exit 1, got $leaky_exit"
+            exit 1
+          fi
+          echo "Leaky smoke correctly exited 1 (violation detected)"
+
+      - name: Smoke — error scenario (must exit 2)
+        run: |
+          node dist/cli/index.js run \
+            --config /dev/null \
+            --output /dev/null \
+            2>/dev/null
+          err_exit=$?
+          if [ "$err_exit" -ne 2 ]; then
+            echo "ERROR: error smoke expected exit 2, got $err_exit"
+            exit 1
+          fi
+          echo "Error smoke correctly exited 2"
+
+      - name: Convert smoke reports to HTML
+        run: |
+          node dist/cli/index.js report \
+            --input reports/smoke-clean.json \
+            --output reports/smoke-clean.html
+          node dist/cli/index.js report \
+            --input reports/smoke-leaky.json \
+            --output reports/smoke-leaky.html
+
+      - name: Upload smoke reports
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: boundarylab-smoke-reports
+          path: reports/
+          retention-days: 7

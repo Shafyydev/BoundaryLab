@@ -1,0 +1,85 @@
+{
+  "schemaVersion": "1",
+  "boundaryLabVersion": "0.1.0",
+  "runId": "368177a9-75f2-4e74-ba5b-70d863fafd49",
+  "generatedAt": "2026-12-30T17:53:08.270Z",
+  "scenarioId": "account-switch-isolation-v1",
+  "scenarioName": "Account Switch Isolation",
+  "variant": "clean",
+  "verdict": "PASS",
+  "durationMs": 529,
+  "steps": [
+    {
+      "name": "navigate-to-fixture",
+      "status": "ok"
+    },
+    {
+      "name": "login-account-a",
+      "status": "ok"
+    },
+    {
+      "name": "confirm-identity-a",
+      "status": "ok"
+    },
+    {
+      "name": "baseline-marker-a",
+      "status": "ok",
+      "detail": "PRIVATE-ALPHA-7F3E"
+    },
+    {
+      "name": "logout-account-a",
+      "status": "ok"
+    },
+    {
+      "name": "login-account-b",
+      "status": "ok"
+    },
+    {
+      "name": "confirm-identity-b",
+      "status": "ok"
+    },
+    {
+      "name": "baseline-marker-b",
+      "status": "ok",
+      "detail": "PRIVATE-BETA-9C1D"
+    },
+    {
+      "name": "observe-dom-channel",
+      "status": "ok",
+      "detail": "Account A marker absent from visible DOM"
+    },
+    {
+      "name": "observe-storage-channel",
+      "status": "ok",
+      "detail": "No Account A marker residue in localStorage"
+    }
+  ],
+  "violations": [],
+  "evidence": [
+    {
+      "id": "baseline-marker-a",
+      "kind": "dom_text",
+      "label": "Account A private marker (baseline)",
+      "value": "PRIVATE-ALPHA-7F3E"
+    },
+    {
+      "id": "baseline-marker-b",
+      "kind": "dom_text",
+      "label": "Account B private marker (baseline)",
+      "value": "PRIVATE-BETA-9C1D"
+    },
+    {
+      "id": "observe-dom-leaked-marker",
+      "kind": "dom_text",
+      "label": "Visible DOM scan for Account A marker (Account B session)",
+      "value": "(absent)"
+    },
+    {
+      "id": "observe-storage-prev-marker",
+      "kind": "storage_snapshot",
+      "label": "localStorage[\"bl.session.prev.marker\"] (Account B session)",
+      "value": "(absent)"
+    }
+  ],
+  "diagnostics": []
+}

@@ -6,6 +6,9 @@ import type {
   EvidenceItem,
 } from "../core/types.js";
 import { LS_KEY_PREV } from "../fixtures/server.js";
+import { readElementText, scanVisibleTextForMarkers } from "../observers/dom.js";
+import { readLocalStorageKeys } from "../observers/storage.js";
+import { verifyDataIsolation } from "../verifiers/data-isolation.js";
 
 export const ACCOUNT_SWITCH_SCENARIO_ID = "account-switch-isolation-v1";
 
@@ -47,28 +50,20 @@ function addEvidence(
   state.evidence.push({ id, kind, label, value });
 }
 
-/** Read the text content of a specific element, returning null if absent. */
-async function readText(page: Page, selector: string): Promise<string | null> {
-  const el = page.locator(selector);
-  if ((await el.count()) === 0) return null;
-  return el.textContent();
-}
-
 /** Fill the login form and submit; returns false if page shows non-logged-in state. */
 async function login(page: Page, account: string): Promise<boolean> {
   await page.fill("#account-input", account);
   await page.click("#login-btn");
   await page.waitForURL((u) => u.pathname !== "/login", { timeout: 5000 });
-  const status = await readText(page, "#status");
+  const status = await readElementText(page, "#status");
   return status === "logged-in";
 }
 
 /** Click logout and wait for the browser to navigate back to /. */
 async function logout(page: Page): Promise<boolean> {
   await page.click("#logout-btn");
-  // Logout handler returns JS that calls window.location.href='/'
   await page.waitForURL((u) => u.pathname === "/", { timeout: 5000 });
-  const status = await readText(page, "#status");
+  const status = await readElementText(page, "#status");
   return status === "logged-out";
 }
 
@@ -87,7 +82,7 @@ export async function runAccountSwitchScenario(
   try {
     // Step 1: Navigate and confirm initial logged-out state
     await ctx.page.goto(ctx.baseUrl, { timeout: 10_000 });
-    const initialStatus = await readText(ctx.page, "#status");
+    const initialStatus = await readElementText(ctx.page, "#status");
     if (initialStatus !== "logged-out") {
       step(state, "navigate-to-fixture", "error", `Expected logged-out, got: ${initialStatus ?? "null"}`);
       return makeResult(state, "ERROR", started);
@@ -102,7 +97,7 @@ export async function runAccountSwitchScenario(
     step(state, "login-account-a", "ok");
 
     // Step 3: Confirm Account A identity
-    const displayedAccountA = await readText(ctx.page, "#account-name");
+    const displayedAccountA = await readElementText(ctx.page, "#account-name");
     if (displayedAccountA !== ctx.accountA) {
       step(state, "confirm-identity-a", "error", `Expected ${ctx.accountA}, got: ${displayedAccountA ?? "null"}`);
       return makeResult(state, "ERROR", started);
@@ -110,7 +105,7 @@ export async function runAccountSwitchScenario(
     step(state, "confirm-identity-a", "ok");
 
     // Step 4: Capture and assert Account A's private marker (positive baseline)
-    state.markerA = await readText(ctx.page, "#private-marker");
+    state.markerA = await readElementText(ctx.page, "#private-marker");
     if (state.markerA == null || state.markerA.trim() === "") {
       step(state, "baseline-marker-a", "error", "Account A private marker absent — cannot establish baseline");
       return makeResult(state, "ERROR", started);
@@ -138,7 +133,7 @@ export async function runAccountSwitchScenario(
     step(state, "login-account-b", "ok");
 
     // Step 7: Confirm Account B identity
-    const displayedAccountB = await readText(ctx.page, "#account-name");
+    const displayedAccountB = await readElementText(ctx.page, "#account-name");
     if (displayedAccountB !== ctx.accountB) {
       step(state, "confirm-identity-b", "error", `Expected ${ctx.accountB}, got: ${displayedAccountB ?? "null"}`);
       return makeResult(state, "ERROR", started);
@@ -146,7 +141,7 @@ export async function runAccountSwitchScenario(
     step(state, "confirm-identity-b", "ok");
 
     // Step 8: Capture and assert Account B's private marker (positive baseline)
-    state.markerB = await readText(ctx.page, "#private-marker");
+    state.markerB = await readElementText(ctx.page, "#private-marker");
     if (state.markerB == null || state.markerB.trim() === "") {
       step(state, "baseline-marker-b", "error", "Account B private marker absent");
       return makeResult(state, "ERROR", started);
@@ -159,50 +154,51 @@ export async function runAccountSwitchScenario(
     addEvidence(state, "baseline-marker-b", "dom_text", "Account B private marker (baseline)", state.markerB);
     step(state, "baseline-marker-b", "ok", state.markerB);
 
-    // Step 9: Observe DOM channel — check for leaked marker rendered in visible elements
-    const leakedDomText = await readText(ctx.page, "#leaked-marker");
+    // Step 9: Observe DOM channel — scan ALL visible text for Account A's marker.
+    // Detects leaks regardless of which element renders them, not just #leaked-marker.
+    // Hidden elements (display:none, visibility:hidden) are excluded.
+    const domScan = await scanVisibleTextForMarkers(ctx.page, [state.markerA], "body");
     const domEvId = "observe-dom-leaked-marker";
     addEvidence(
       state,
       domEvId,
       "dom_text",
-      `#leaked-marker element text (Account B session)`,
-      leakedDomText ?? "(absent)"
+      "Visible DOM scan for Account A marker (Account B session)",
+      domScan.markerFound !== null ? (domScan.snippet ?? domScan.markerFound) : "(absent)"
     );
-
-    if (leakedDomText === state.markerA) {
-      state.violations.push({
-        kind: "data_isolation",
-        message: `Account A marker "${state.markerA}" rendered in Account B DOM via #leaked-marker`,
-        severity: "critical",
-        evidenceId: domEvId,
-      });
-      step(state, "observe-dom-channel", "fail", "Account A marker visible in DOM");
-    } else {
-      step(state, "observe-dom-channel", "ok", "#leaked-marker absent or does not contain Account A marker");
-    }
 
     // Step 10: Observe storage channel — read the declared localStorage key
-    const storageValue = await ctx.page.evaluate(
-      (key: string) => localStorage.getItem(key),
-      LS_KEY_PREV
-    );
+    const storageObs = await readLocalStorageKeys(ctx.page, [LS_KEY_PREV]);
     const storeEvId = "observe-storage-prev-marker";
+    const storageEntry = storageObs[0];
     addEvidence(
       state,
       storeEvId,
       "storage_snapshot",
       `localStorage["${LS_KEY_PREV}"] (Account B session)`,
-      storageValue ?? "(absent)"
+      storageEntry?.value ?? "(absent)"
     );
 
-    if (storageValue === state.markerA) {
-      state.violations.push({
-        kind: "data_isolation",
-        message: `Account A marker "${state.markerA}" found in localStorage["${LS_KEY_PREV}"] in Account B session`,
-        severity: "critical",
-        evidenceId: storeEvId,
-      });
+    // Step 11: Apply data-isolation verifier across both channels
+    const isoResult = verifyDataIsolation({
+      forbiddenMarker: state.markerA,
+      channels: [
+        { kind: "dom", evidenceId: domEvId, markerFound: domScan.markerFound },
+        { kind: "storage", evidenceId: storeEvId, key: LS_KEY_PREV, observedValue: storageEntry?.value ?? null },
+      ],
+    });
+
+    for (const v of isoResult.violations) {
+      state.violations.push(v);
+    }
+
+    if (isoResult.violations.some((v) => v.evidenceId === domEvId)) {
+      step(state, "observe-dom-channel", "fail", "Account A marker visible in DOM");
+    } else {
+      step(state, "observe-dom-channel", "ok", "Account A marker absent from visible DOM");
+    }
+
+    if (isoResult.violations.some((v) => v.evidenceId === storeEvId)) {
       step(state, "observe-storage-channel", "fail", "Account A marker residue in localStorage");
     } else {
       step(state, "observe-storage-channel", "ok", "No Account A marker residue in localStorage");

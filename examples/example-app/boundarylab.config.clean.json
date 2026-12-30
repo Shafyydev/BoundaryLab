@@ -1,0 +1,35 @@
+{
+  "targetBaseUrl": "http://127.0.0.1:3456",
+  "accounts": {
+    "accountA": {
+      "identity": "alice",
+      "credentialEnvVar": "BL_ALICE_PASSWORD",
+      "expectedPrivateMarker": "MARKER-ALICE-9A2F"
+    },
+    "accountB": {
+      "identity": "bob",
+      "credentialEnvVar": "BL_BOB_PASSWORD",
+      "expectedPrivateMarker": "MARKER-BOB-5B8E"
+    }
+  },
+  "selectors": {
+    "loginUsernameInput": "#username",
+    "loginPasswordInput": "#password",
+    "loginSubmitButton": "#login-btn",
+    "logoutButton": "#logout-btn",
+    "accountIdentityDisplay": "#account-name",
+    "privateDataDisplay": "#private-marker",
+    "domObservationScope": "body"
+  },
+  "urls": {
+    "loginPath": "/login",
+    "loggedInPath": "/dashboard"
+  },
+  "storage": {
+    "observedKeys": ["app.session.prev"]
+  },
+  "timeouts": {
+    "navigationMs": 10000,
+    "interactionMs": 5000
+  }
+}

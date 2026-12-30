@@ -1,0 +1,40 @@
+{
+  "targetBaseUrl": "http://127.0.0.1:5050",
+  "accounts": {
+    "accountA": {
+      "identity": "alice",
+      "credentialEnvVar": "BL_ALICE_MB_PW",
+      "expectedPrivateMarker": "MARKER-MSG-ALICE-7P2Q"
+    },
+    "accountB": {
+      "identity": "bob",
+      "credentialEnvVar": "BL_BOB_MB_PW",
+      "expectedPrivateMarker": "MARKER-MSG-BOB-3R6N"
+    }
+  },
+  "selectors": {
+    "loginUsernameInput": "#username",
+    "loginPasswordInput": "#password",
+    "loginSubmitButton": "#submit",
+    "logoutButton": "a[href='/auth/logout']",
+    "accountIdentityDisplay": "#current-username",
+    "privateDataDisplay": "span[id^='post']",
+    "domObservationScope": "body"
+  },
+  "urls": {
+    "loginPath": "/auth/login?next=%2Fmessages",
+    "loggedInPath": "/messages"
+  },
+  "storage": {
+    "observedKeys": []
+  },
+  "knownExternalOrigins": [
+    "https://cdn.jsdelivr.net",
+    "https://cdnjs.cloudflare.com",
+    "https://www.gravatar.com"
+  ],
+  "timeouts": {
+    "navigationMs": 15000,
+    "interactionMs": 5000
+  }
+}

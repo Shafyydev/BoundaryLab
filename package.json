@@ -2,6 +2,7 @@
   "name": "@boundarylab/core",
   "version": "0.1.0",
   "description": "Verification engine for data isolation and authorization failures during application lifecycle transitions",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "engines": {
@@ -17,7 +18,8 @@
     "test:watch": "vitest",
     "test:smoke": "vitest run src/smoke",
     "lint": "eslint src --ext .ts",
-    "clean": "rimraf dist"
+    "clean": "rimraf dist",
+    "benchmark": "node scripts/benchmark.js"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

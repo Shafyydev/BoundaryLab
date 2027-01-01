@@ -59,6 +59,9 @@ jobs:
       # the specific expected value instead of letting the shell fail.
       # ------------------------------------------------------------------
 
+      - name: Create reports output directory
+        run: mkdir -p reports
+
       - name: Smoke — clean scenario (must exit 0)
         run: |
           node dist/cli/index.js demo --variant clean \

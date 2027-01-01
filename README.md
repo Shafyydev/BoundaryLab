@@ -1,5 +1,7 @@
 # BoundaryLab
 
+![CI](https://github.com/Shafyydev/BoundaryLab/actions/workflows/ci.yml/badge.svg)
+
 **Verification engine for data isolation, authorization, and synchronization failures during application lifecycle transitions.**
 
 BoundaryLab instruments a real browser session through Playwright, drives your application through a defined lifecycle transition (account switch, permission change, delayed response), then checks whether private data crossed an isolation boundary it should not have crossed. Each run produces a structured JSON report with evidence-linked violations and an optional HTML summary.
@@ -363,7 +365,7 @@ When a deliberately regressed scenario is part of your test suite, assert the sp
     fi
 ```
 
-**Current CI status:** Workflow prepared and all stages verified locally (135 tests passing). Cloud execution is pending a GitHub Actions billing quota reset on the private repository.
+**CI status:** All 15 stages pass on GitHub Actions (ubuntu-latest): typecheck, lint, build, 135 tests, and three smoke exit-code assertions (clean→0, leaky→1, error→2). Smoke reports are uploaded as build artifacts on every run.
 
 Full CI documentation: [`docs/ci-integration.md`](docs/ci-integration.md)
 

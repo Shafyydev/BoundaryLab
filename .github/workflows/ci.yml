@@ -70,9 +70,11 @@ jobs:
 
       - name: Smoke — leaky scenario (must exit 1, not 0 or 2)
         run: |
+          set +e
           node dist/cli/index.js demo --variant leaky \
             --output reports/smoke-leaky.json
           leaky_exit=$?
+          set -e
           if [ "$leaky_exit" -ne 1 ]; then
             echo "ERROR: leaky smoke expected exit 1, got $leaky_exit"
             exit 1
@@ -81,11 +83,13 @@ jobs:
 
       - name: Smoke — error scenario (must exit 2)
         run: |
+          set +e
           node dist/cli/index.js run \
             --config /dev/null \
             --output /dev/null \
             2>/dev/null
           err_exit=$?
+          set -e
           if [ "$err_exit" -ne 2 ]; then
             echo "ERROR: error smoke expected exit 2, got $err_exit"
             exit 1
